@@ -774,12 +774,74 @@ window.__ModuleLoader__.load({
       ])
     }
 
-    /** 思维链正文：直接显示模型原文。 */
+    // ── 思维链精简回显：显示模型这一轮看到的推理，并标出被删掉的行 ──
+    const condCache = new Map()
+
+    async function loadCondensed(sessionId) {
+      const hit = condCache.get(sessionId)
+      if (hit !== undefined && Date.now() - hit.at < 3000) return hit.items
+      const r = await fetch('/ds-opt/condensed?session=' + encodeURIComponent(sessionId), { headers: { accept: 'application/json' } })
+      if (!r.ok) throw new Error(String(r.status))
+      const body = await r.json()
+      const items = Array.isArray(body.items) ? body.items : []
+      condCache.set(sessionId, { at: Date.now(), items })
+      return items
+    }
+
+    function findCondensed(items, text) {
+      if (typeof text !== 'string' || text === '') return null
+      for (const it of items) {
+        if (it === null || typeof it !== 'object' || typeof it.origHead !== 'string') continue
+        if (text.slice(0, it.origHead.length) !== it.origHead) continue
+        if (typeof it.origLen === 'number' && Math.abs(it.origLen - text.length) > 8) continue
+        return it
+      }
+      return null
+    }
+
+    /** 思维链正文：原文；若被精简过，下方列出删掉的行。 */
     function ReasoningBody(props) {
       const { text, running, renderFactorySlot } = props
-      return typeof renderFactorySlot === 'function'
+      const sessionId = props.dsOptSessionId
+      const [hit, setHit] = React.useState(null)
+      React.useEffect(() => {
+        if (running === true || typeof sessionId !== 'string' || sessionId === '') return undefined
+        let alive = true
+        let tries = 0
+        let timer = null
+        const tick = () => {
+          loadCondensed(sessionId)
+            .then((items) => {
+              if (!alive) return
+              const found = findCondensed(items, text)
+              if (found !== null) { setHit(found); return }
+              tries += 1
+              if (tries < 4) timer = setTimeout(tick, 800)
+            })
+            .catch(() => { /* 拿不到就按原文显示 */ })
+        }
+        tick()
+        return () => { alive = false; if (timer !== null) clearTimeout(timer) }
+      }, [sessionId, text, running])
+
+      const body = typeof renderFactorySlot === 'function'
         ? renderFactorySlot('conversation.chat.reasoning.content', { text, running })
         : h('div', { style: { whiteSpace: 'pre-wrap' } }, text)
+      const removed = Array.isArray(hit?.removed) ? hit.removed : null
+      if (removed === null || removed.length === 0) return body
+      return h('div', { key: 'wrap' }, [
+        body,
+        h('div', {
+          key: 'gone',
+          style: { marginTop: 8, paddingTop: 6, borderTop: '1px dashed rgba(127,127,127,0.35)', fontSize: 12 },
+        }, [
+          h('div', { key: 't', style: { marginBottom: 4, opacity: 0.7 } }, '模型这一轮没看到的 ' + removed.length + ' 行：'),
+          ...removed.slice(0, 40).map((line, i) => h('div', {
+            key: 'l' + i,
+            style: { whiteSpace: 'pre-wrap', textDecoration: 'line-through', opacity: 0.55 },
+          }, line === '' ? '（空行）' : line)),
+        ]),
+      ])
     }
 
     return {

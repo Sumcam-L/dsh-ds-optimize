@@ -17,6 +17,7 @@ export async function installDerivePatch(ctx, cfg) {
   const original = proto.deriveMessages
   const transform = typeof cfg?.transform === 'function' ? cfg.transform : (text) => PATCH_MARK + String.fromCharCode(10) + text
   const appendixOf = typeof cfg?.appendix === 'function' ? cfg.appendix : null
+  const record = typeof cfg?.record === 'function' ? cfg.record : null
 
   function patchedDeriveMessages(...args) {
     const messages = original.apply(this, args)
@@ -27,7 +28,12 @@ export async function installDerivePatch(ctx, cfg) {
         const content = message.content.map((block) => {
           if (block?.type !== 'reasoning' || typeof block.text !== 'string') return block
           changed = true
-          return { ...block, text: transform(block.text) }
+          const next = transform(block.text)
+          if (record !== null && typeof next === 'object' && next !== null) {
+            try { record(this?.id, { origHead: block.text.slice(0, 64), origLen: block.text.length, keptLen: String(next.text ?? '').length, removed: next.removed ?? [] }) } catch { /* 记录失败不影响精简 */ }
+            return { ...block, text: String(next.text ?? '') }
+          }
+          return { ...block, text: typeof next === 'string' ? next : String(next?.text ?? block.text) }
         })
         return changed ? { ...message, content } : message
       })

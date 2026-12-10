@@ -18,10 +18,12 @@ import { DEFAULTS, CONFIG_KEYS } from './defaults.js'
 import { lastScanError, sourceOf, isScanPending } from './groups.js'
 import { bashTimings } from './bash-native.js'
 import { requestLog } from './request-monitor.js'
+import { condensedLog } from './condense-log.js'
 
 const BASE = '/ds-opt/toolset'
 const SETTINGS = '/ds-opt/settings'
 const REQUESTS = '/ds-opt/requests'
+const CONDENSED = '/ds-opt/condensed'
 
 function send(res, status, body) {
   const text = JSON.stringify(body)
@@ -150,9 +152,28 @@ function installRequestRoute(c) {
   }))
 }
 
+function installCondensedRoute(c) {
+  c.effect(() => c.webServer.register({
+    kind: 'exact',
+    path: CONDENSED,
+    async handler(req, res) {
+      try {
+        if (req.method !== 'GET') { send(res, 405, { error: 'method not allowed' }); return }
+        const url = new URL(req.url ?? CONDENSED, 'http://localhost')
+        const sessionId = url.searchParams.get('session') ?? ''
+        send(res, 200, { items: condensedLog(sessionId) })
+      } catch (e) {
+        send(res, 500, { error: String(e?.message ?? e).slice(0, 200) })
+      }
+    },
+  }))
+}
+
 export function installToolsetRoute(ctx) {
   ctx.inject(['webServer', 'tools'], (c) => {
     installRequestRoute(c)
+
+    installCondensedRoute(c)
     c.effect(() => c.webServer.register({
       kind: 'exact',
       path: BASE,

@@ -5,6 +5,7 @@ import { installProgressGate, setProgressLogger, takeProgressAppendix } from './
 import { installRequestMonitor } from './request-monitor.js'
 import { installDerivePatch } from './derive-patch.js'
 import { condenseReasoning } from './reasoning-rewrite.js'
+import { recordCondense } from './condense-log.js'
 import { installReasoningSysHint } from './reasoning-syshint.js'
 import { registerTodoRead } from './todo-read.js'
 import { registerCodeNav } from './code-nav.js'
@@ -108,6 +109,7 @@ export function apply(ctx, rawConfig) {
     void installDerivePatch(ctx, {
       transform: (text) => condenseReasoning(text, { stripRitual: config.reasoningRewriteRitual === true }).text,
       appendix: config.progressGate ? (id) => takeProgressAppendix(id) : undefined,
+      record: (id, info) => recordCondense(id, info),
     })
       .catch((e) => { void debugLog('installDerivePatch FAILED: ' + (e?.message ?? e)) })
   }

@@ -29,17 +29,18 @@ export function stripRitual(text) {
 
 export function condenseReasoning(input, options) {
   const text = options?.stripRitual === true ? stripRitual(input) : String(input ?? '')
-  if (text === '') return { text: '', removedLines: 0, originalChars: 0, chars: 0 }
+  if (text === '') return { text: '', removedLines: 0, removed: [], originalChars: 0, chars: 0 }
   const lines = text.split('\n')
   const out = []
   let inFence = false
   let removed = 0
+  const removedList = []
   for (const raw of lines) {
     const line = raw.replace(/\s+$/u, '')
     if (/^\s*```/u.test(line)) { inFence = !inFence; out.push(line); continue }
     if (inFence) { out.push(line); continue }
     const stripped = stripBold(line).trim()
-    if (FILLER.test(stripped) || isShortNoise(stripped)) { removed += 1; continue }
+    if (FILLER.test(stripped) || isShortNoise(stripped)) { removed += 1; removedList.push(raw); continue }
     out.push(stripped === line.trim() ? line : stripBold(line))
   }
   // 折叠连续空行
@@ -51,6 +52,6 @@ export function condenseReasoning(input, options) {
   }
   const result = collapsed.join('\n').trim()
   // 全部被删光时退回原文，避免把推理清成空
-  if (result === '') return { text, removedLines: 0, originalChars: text.length, chars: text.length }
-  return { text: result, removedLines: removed, originalChars: text.length, chars: result.length }
+  if (result === '') return { text, removedLines: 0, removed: [], originalChars: text.length, chars: text.length }
+  return { text: result, removedLines: removed, removed: removedList, originalChars: text.length, chars: result.length }
 }
