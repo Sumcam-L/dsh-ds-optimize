@@ -2,7 +2,7 @@ import { isAbsolute, resolve as resolvePath, join as joinPath } from 'node:path'
 import { tmpdir } from 'node:os'
 import { TRIAGE_TEXT } from './triage.js'
 import { installProgressGate, setProgressLogger } from './progress-gate.js'
-import { trackAppendixState, computeAppendix } from './appendix.js'
+import { trackAppendixState, computeAppendix, currentStep } from './appendix.js'
 import { installMethodHint } from './method-hint.js'
 import { installRequestMonitor } from './request-monitor.js'
 import { installDerivePatch } from './derive-patch.js'
@@ -109,7 +109,8 @@ export function apply(ctx, rawConfig) {
 
   if ((config.progressGate || config.reasoningMethodAppend !== false) && !config.reasoningRewrite) {
     // 进度同步走「写进模型自己的思考末尾」，因此需要补丁在位。
-    void installDerivePatch(ctx, { transform: (text) => text, appendix: (id) => computeAppendix(id, { method: config.reasoningMethodAppend !== false }) })
+    void installDerivePatch(ctx, { transform: (text) => text, appendix: (id) => computeAppendix(id, { method: config.reasoningMethodAppend !== false }),
+      currentStep: (id) => currentStep(id) })
       .catch((e) => { void debugLog('installDerivePatch(progress) FAILED: ' + (e?.message ?? e)) })
   }
 
@@ -118,6 +119,7 @@ export function apply(ctx, rawConfig) {
     void installDerivePatch(ctx, {
       transform: (text) => condenseReasoning(text, { stripRitual: config.reasoningRewriteRitual === true }).text,
       appendix: (id) => computeAppendix(id, { method: config.reasoningMethodAppend !== false }),
+      currentStep: (id) => currentStep(id),
       record: (id, info) => recordCondense(id, info),
     })
       .catch((e) => { void debugLog('installDerivePatch FAILED: ' + (e?.message ?? e)) })

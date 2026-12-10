@@ -11,6 +11,22 @@ export const PATCH_MARK = 'DSOPT-DERIVE-PATCH'
 /** 最近若干次 derive 调用的诊断记录（看补丁有没有真的落笔）。 */
 const CALLS = []
 export function deriveLog() { return [...CALLS] }
+
+/** 每个会话每个步骤「最后一次推导」= 真正发出去的请求。 */
+const LAST = new Map() // sessionId -> { turn, step, entry }
+const CAPTURED = [] // 最近若干步的请求快照
+export function capturedRequests(sessionId) {
+  return CAPTURED.filter((x) => sessionId === undefined || sessionId === '' || x.sessionId === sessionId)
+}
+function recordRequest(sessionId, step, entry) {
+  const key = String(sessionId)
+  const prev = LAST.get(key)
+  if (prev !== undefined && (prev.turn !== step?.turn || prev.step !== step?.step)) {
+    CAPTURED.push(prev.entry)
+    while (CAPTURED.length > 100) CAPTURED.shift()
+  }
+  LAST.set(key, { turn: step?.turn ?? null, step: step?.step ?? null, entry: { at: Date.now(), sessionId, turn: step?.turn ?? null, step: step?.step ?? null, messages: entry } })
+}
 export function pushDeriveCall(entry) {
   CALLS.push(entry)
   while (CALLS.length > 50) CALLS.shift()
@@ -74,6 +90,7 @@ export async function installDerivePatch(ctx, cfg) {
           }
         }
       }
+      try { recordRequest(this?.id, typeof cfgNow().currentStep === 'function' ? cfgNow().currentStep(this?.id) : null, next) } catch { /* 记录失败不影响请求 */ }
       pushDeriveCall({ at: Date.now(), sessionId: this?.id ?? null, messages: next.length, appendix: typeof extraShown === 'string' ? extraShown.slice(0, 60) : null })
       return next
     } catch {

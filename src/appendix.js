@@ -55,6 +55,11 @@ export function appendixDebug(sessionId) {
   return { state: STATE.get(sessionId) ?? null, pending: PENDING.get(sessionId)?.parts ?? [] }
 }
 
+export function currentStep(sessionId) {
+  const st = STATE.get(sessionId)
+  return st === undefined ? null : { turn: st.turn, step: st.step }
+}
+
 export function clearAppendix(sessionId) {
   if (typeof sessionId === 'string') PENDING.delete(sessionId)
   else PENDING.clear()

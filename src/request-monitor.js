@@ -5,8 +5,8 @@
  * 只记录快照，不改变任何行为；每条消息截断到 maxChars，避免内存膨胀。
  */
 export const REQUEST_LOG_LIMIT = 200
-
-const LOG = []
+let LAST_MAX = 400
+import { capturedRequests } from './derive-patch.js'
 
 /** 截断成「头 + 尾」：尾部常常是追加内容（进度快照/方法提醒），只看头会漏。 */
 function clip(s, max) {
@@ -36,12 +36,25 @@ function summarize(message, maxChars) {
 }
 
 export function requestLog(sessionId) {
-  if (typeof sessionId !== 'string' || sessionId === '') return LOG.slice()
-  return LOG.filter((e) => e.sessionId === sessionId)
+  const maxChars = LAST_MAX
+  const out = []
+  for (const entry of capturedRequests(typeof sessionId === 'string' ? sessionId : '')) {
+    out.push({
+      at: entry.at,
+      sessionId: entry.sessionId,
+      turn: entry.turn,
+      step: entry.step,
+      count: entry.messages.length,
+      deltaCount: null,
+      messages: entry.messages.map((msg) => summarize(msg, maxChars)),
+    })
+  }
+  return out
 }
 
 export function installRequestMonitor(ctx, cfg) {
   const maxChars = Number.isSafeInteger(cfg?.maxChars) ? cfg.maxChars : 300
+  LAST_MAX = maxChars
   ctx.on('agent/pre-step', async (payload, next) => {
     const decision = await next()
     try {
