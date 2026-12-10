@@ -787,8 +787,6 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ensureStyles()
 
-        // 思维链显示：显示模型下一轮真正看到的版本（改写 → 中文自述；裁剪 → 删除线）。
-
         ctx.slots.inject('conversation.chat.reasoning.body', () => ctx.slots.register({
           name: 'conversation.chat.reasoning.body',
           inject: (sessionId) => ({ dsOptSessionId: sessionId }),
