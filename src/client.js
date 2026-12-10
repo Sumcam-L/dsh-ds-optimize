@@ -629,81 +629,30 @@ window.__ModuleLoader__.load({
           h(NumberRow, { key: 'c', label: '每轮最多提醒', value: cfg.progressMaxPerTurn, min: 1, max: 20, unit: '次', onChange: (v) => set('progressMaxPerTurn', v) }),
         ]),
 
-        h(Section, { key: 'slang', title: '思考语言', desc: '检测到模型用英文推理（拉丁字母占比超过阈值）时，用消息投影把它历史里的推理改写成中文自述——改的是「模型看到的自己想过什么」，不动事件日志，也不伪造消息。Anthropic 一类签名线路自动跳过。' }, [
-          h(Switch, { key: 'a', checked: cfg.reasoningLangGuard, label: '英文推理时自动要求中文', onChange: (v) => set('reasoningLangGuard', v) }),
+        h(Section, { key: 'scot', title: '思维链注入', desc: '改的是「模型这一轮看到的自己想过什么」，不写事件日志、不改界面。系统段每次请求重新组装，会话第一轮就生效；进度同步与精简走 deriveMessages 补丁，任何会话立即可见。' }, [
           h(Switch, {
-            key: 'c',
-            checked: cfg.reasoningLangStructured === true,
-            label: '改用结构化推理要求（①结论 ②依据 ③验证）',
-            onChange: (v) => set('reasoningLangStructured', v),
-          }),
-          h(Switch, {
-            key: 'e',
-            checked: cfg.reasoningSeed === true,
-            label: '构造思维链：请求最前面插入几段只带思考的示范（按线路自动选承载）',
-            onChange: (v) => set('reasoningSeed', v),
-          }),
-          h(Switch, {
-            key: 'f',
-            checked: cfg.reasoningRewrite === true,
-            label: '请求层精简：删填充行、去加粗、收敛碎行（只改模型看到的推理）',
-            onChange: (v) => set('reasoningRewrite', v),
-          }),
-          h(Switch, {
-            key: 'g',
-            checked: cfg.reasoningJunkTest === true,
-            label: '测试：把前 5 步推理替换成 300 个无意义词',
-            onChange: (v) => set('reasoningJunkTest', v),
-          }),
-          h(Switch, {
-            key: 'h',
+            key: 'a',
             checked: cfg.reasoningSysHint === true,
-            label: '系统提示：要求用中文写推理（权重最高）',
+            label: '注入思考方法（系统段：判定标准 → 关键变量 → 结论 → 反转条件）',
             onChange: (v) => set('reasoningSysHint', v),
           }),
           h(Switch, {
-            key: 'j',
-            checked: cfg.reasoningHint === true,
-            label: '首轮思考提示：回答前追加一条中文要求（user 消息，不改推理通道）',
-            onChange: (v) => set('reasoningHint', v),
+            key: 'b',
+            checked: cfg.progressGate === true,
+            label: '进度同步写进思考末尾（模型自己的推理延续，不是外部消息）',
+            onChange: (v) => set('progressGate', v),
           }),
           h(Switch, {
-            key: 'k',
-            checked: cfg.reasoningKickoff === true,
-            label: '首轮空注入：结束后替换首轮推理并自动开第二轮（实验）',
-            onChange: (v) => set('reasoningKickoff', v),
+            key: 'c',
+            checked: cfg.reasoningRewrite === true,
+            label: '请求层精简：删填充行、去加粗、收敛碎行',
+            onChange: (v) => set('reasoningRewrite', v),
           }),
-          h(NumberRow, {
-            key: 'b',
-            label: '英文占比超过就触发',
-            value: Math.round((Number(cfg.reasoningLangThreshold) || 0.8) * 100),
-            min: 50,
-            max: 95,
-            unit: '%',
-            onChange: (v) => set('reasoningLangThreshold', v / 100),
-          }),
-        ]),
-
-        h(Section, { key: 'sprune', title: '思维链裁剪', desc: '长会话里推理会退化成「好。做。」这类填充循环。裁剪用消息投影删掉重复填充行，改的是模型看到的派生内容，不动事件日志；代码块、路径、标识符一律不碰。' }, [
-          h(Switch, { key: 'a', checked: cfg.reasoningPruneAuto, label: '新推理提交时自动裁剪', onChange: (v) => set('reasoningPruneAuto', v) }),
-          h(NumberRow, {
-            key: 'b',
-            label: '至少删掉这么多字才动手',
-            value: cfg.reasoningPruneAutoMinChars,
-            min: 20,
-            max: 2000,
-            unit: '字',
-            onChange: (v) => set('reasoningPruneAutoMinChars', v),
-          }),
-          h(Switch, { key: 'c', checked: cfg.reasoningPrune, label: '启用 /prune-reasoning 命令（手动清理旧回合）', onChange: (v) => set('reasoningPrune', v) }),
-          h(NumberRow, {
+          h(Switch, {
             key: 'd',
-            label: '手动清理时保留最近回合',
-            value: cfg.reasoningPruneKeepTurns,
-            min: 0,
-            max: 20,
-            unit: '回合',
-            onChange: (v) => set('reasoningPruneKeepTurns', v),
+            checked: cfg.reasoningRewriteRitual === true,
+            label: '精简时一并去掉仪式化收尾（（够了）/Calling.）',
+            onChange: (v) => set('reasoningRewriteRitual', v),
           }),
         ]),
 
@@ -762,34 +711,6 @@ window.__ModuleLoader__.load({
       document.head.appendChild(el)
     }
 
-
-    // ── 思维链显示：显示「模型下一轮真正看到的版本」 ──
-    // 改写 → 直接显示中文自述；裁剪 → 被删的行加删除线（原文仍在，只是划掉）。
-    // 数据来自本插件内存日志 /ds-opt/rewrites，只在有记录时才替换显示。
-    const rewriteCache = new Map()
-
-    async function loadRewrites(sessionId) {
-      const hit = rewriteCache.get(sessionId)
-      if (hit !== undefined && Date.now() - hit.at < 3000) return hit.items
-      const r = await fetch('/ds-opt/rewrites?session=' + encodeURIComponent(sessionId), { headers: { accept: 'application/json' } })
-      if (!r.ok) throw new Error(String(r.status))
-      const body = await r.json()
-      const items = Array.isArray(body.items) ? body.items : []
-      rewriteCache.set(sessionId, { at: Date.now(), items })
-      return items
-    }
-
-    function findRewrite(items, text) {
-      if (typeof text !== 'string' || text === '') return null
-      for (const it of items) {
-        if (it === null || typeof it !== 'object' || typeof it.origHead !== 'string') continue
-        const head = text.slice(0, it.origHead.length)
-        if (head !== it.origHead) continue
-        if (typeof it.origLen === 'number' && Math.abs(it.origLen - text.length) > 8) continue
-        return it
-      }
-      return null
-    }
 
     /** 会话视图「请求」：列表 + 逐条消息（历史 + 本轮新增）。 */
     function RequestView(props) {
@@ -853,50 +774,12 @@ window.__ModuleLoader__.load({
       ])
     }
 
+    /** 思维链正文：直接显示模型原文。 */
     function ReasoningBody(props) {
       const { text, running, renderFactorySlot } = props
-      const sessionId = props.dsOptSessionId
-      const [mark, setMark] = React.useState(null)
-      React.useEffect(() => {
-        if (running === true || typeof sessionId !== 'string' || sessionId === '') return undefined
-        let alive = true
-        let tries = 0
-        let timer = null
-        const tick = () => {
-          loadRewrites(sessionId)
-            .then((items) => {
-              if (!alive) return
-              const hit = findRewrite(items, text)
-              if (hit !== null) { setMark(hit); return }
-              tries += 1
-              if (tries < 6) timer = setTimeout(tick, 800)
-            })
-            .catch(() => { /* 拿不到就按原文显示 */ })
-        }
-        tick()
-        return () => { alive = false; if (timer !== null) clearTimeout(timer) }
-      }, [sessionId, text, running])
-
-      const renderPlain = (value) => (typeof renderFactorySlot === 'function'
-        ? renderFactorySlot('conversation.chat.reasoning.content', { text: value, running })
-        : h('div', { style: { whiteSpace: 'pre-wrap' } }, value))
-
-      if (mark === null || running === true) return renderPlain(text)
-      // 全部走原生渲染：只拼文本，不加包裹、不加样式。
-      if (mark.kind === 'junk' && typeof mark.display === 'string') {
-        return renderPlain(mark.display)
-      }
-      if (typeof mark.display === 'string' && mark.display !== '') {
-        return renderPlain(text + '\n\n' + mark.display)
-      }
-      if (Array.isArray(mark.segments) && mark.segments.length > 0) {
-        // 这个渲染器不解析 ~~ 删除线（会原样显示两个波浪号），改用删除符号标记。
-        const marked = mark.segments.map((seg) => (seg && seg.deleted === true
-          ? '⊘ ' + seg.text
-          : (seg && seg.text ? seg.text : ''))).join('\n')
-        return renderPlain(marked)
-      }
-      return renderPlain(text)
+      return typeof renderFactorySlot === 'function'
+        ? renderFactorySlot('conversation.chat.reasoning.content', { text, running })
+        : h('div', { style: { whiteSpace: 'pre-wrap' } }, text)
     }
 
     return {

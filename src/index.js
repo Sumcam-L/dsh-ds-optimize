@@ -1,17 +1,11 @@
 import { isAbsolute, resolve as resolvePath, join as joinPath } from 'node:path'
 import { tmpdir } from 'node:os'
-import { TRIAGE_TEXT, ZH_REASONING_STRUCTURED } from './triage.js'
-import { installProgressGate, setProgressLogger } from './progress-gate.js'
-import { installReasoningPrune, installReasoningPruneAuto } from './reasoning-prune.js'
-import { installReasoningKickoff } from './reasoning-kickoff.js'
-import { installReasoningHint, DEFAULT_HINT } from './reasoning-hint.js'
-import { installReasoningJunkTest } from './reasoning-junk.js'
+import { TRIAGE_TEXT } from './triage.js'
+import { installProgressGate, setProgressLogger, takeProgressAppendix } from './progress-gate.js'
 import { installRequestMonitor } from './request-monitor.js'
 import { installDerivePatch } from './derive-patch.js'
-import { installReasoningSeed } from './reasoning-seed.js'
 import { condenseReasoning } from './reasoning-rewrite.js'
 import { installReasoningSysHint } from './reasoning-syshint.js'
-import { installReasoningLangGuard, registerReasoningProjection, REWRITE_TEXT } from './reasoning-lang.js'
 import { registerTodoRead } from './todo-read.js'
 import { registerCodeNav } from './code-nav.js'
 import { installToolGuard, parseToolList } from './tool-guard.js'
@@ -43,19 +37,8 @@ function resolveConfig(raw) {
   cfg.progressGate = bool(cfg.progressGate ?? cfg.silenceGate, DEFAULTS.progressGate)
   cfg.todoNudge = bool(cfg.todoNudge, DEFAULTS.todoNudge)
   cfg.todoReadTool = bool(cfg.todoReadTool, DEFAULTS.todoReadTool)
-  cfg.reasoningPrune = bool(cfg.reasoningPrune, DEFAULTS.reasoningPrune)
-  cfg.reasoningPruneKeepTurns = num(cfg.reasoningPruneKeepTurns, DEFAULTS.reasoningPruneKeepTurns)
-  cfg.reasoningPruneAuto = bool(cfg.reasoningPruneAuto, DEFAULTS.reasoningPruneAuto)
-  cfg.reasoningPruneAutoMinChars = num(cfg.reasoningPruneAutoMinChars, DEFAULTS.reasoningPruneAutoMinChars)
-  cfg.reasoningLangGuard = bool(cfg.reasoningLangGuard, DEFAULTS.reasoningLangGuard)
-  cfg.reasoningLangThreshold = Number.isFinite(Number(cfg.reasoningLangThreshold)) ? Number(cfg.reasoningLangThreshold) : DEFAULTS.reasoningLangThreshold
-  cfg.reasoningLangStructured = bool(cfg.reasoningLangStructured, DEFAULTS.reasoningLangStructured)
-  cfg.reasoningKickoff = bool(cfg.reasoningKickoff, DEFAULTS.reasoningKickoff)
-  cfg.reasoningHint = bool(cfg.reasoningHint, DEFAULTS.reasoningHint)
-  cfg.reasoningJunkTest = bool(cfg.reasoningJunkTest, DEFAULTS.reasoningJunkTest)
   cfg.reasoningRewrite = bool(cfg.reasoningRewrite, DEFAULTS.reasoningRewrite)
   cfg.reasoningRewriteRitual = bool(cfg.reasoningRewriteRitual, DEFAULTS.reasoningRewriteRitual)
-  cfg.reasoningSeed = bool(cfg.reasoningSeed, DEFAULTS.reasoningSeed)
   cfg.reasoningSysHint = bool(cfg.reasoningSysHint, DEFAULTS.reasoningSysHint)
   cfg.codeNavTools = bool(cfg.codeNavTools, DEFAULTS.codeNavTools)
   cfg.sessionToolset = bool(cfg.sessionToolset, DEFAULTS.sessionToolset)
@@ -114,14 +97,6 @@ export function apply(ctx, rawConfig) {
   // 请求监控：只记录 pre-step 的 messages，不改变行为。
   try { installRequestMonitor(ctx, { maxChars: 400 }) } catch (e) { void debugLog('installRequestMonitor FAILED: ' + (e?.message ?? e)) }
 
-  if (config.reasoningSeed) {
-    try {
-      installReasoningSeed(ctx, { reasoning: config.reasoningSeedText, rounds: config.reasoningSeedRounds })
-    } catch (e) {
-      void debugLog('installReasoningSeed FAILED: ' + (e?.message ?? e))
-    }
-  }
-
   if (config.progressGate && !config.reasoningRewrite) {
     // 进度同步走「写进模型自己的思考末尾」，因此需要补丁在位。
     void installDerivePatch(ctx, { transform: (text) => text, appendix: (id) => takeProgressAppendix(id) })
@@ -137,90 +112,10 @@ export function apply(ctx, rawConfig) {
       .catch((e) => { void debugLog('installDerivePatch FAILED: ' + (e?.message ?? e)) })
   }
 
-  if (config.derivePatchTest === true) {
-    void installDerivePatch(ctx, {}).catch((e) => { void debugLog('installDerivePatch FAILED: ' + (e?.message ?? e)) })
-  }
-
-  if (config.reasoningJunkTest) {
-    try { installReasoningJunkTest(ctx, { steps: 5, count: 300, onError: (e) => { void debugLog('junk test failed: ' + (e?.message ?? e)) } }) } catch (e) { void debugLog('installReasoningJunkTest FAILED: ' + (e?.message ?? e)) }
-  }
-
-  if (config.reasoningHint) {
-    const injectText = typeof config.reasoningLangText === 'string' && config.reasoningLangText !== ''
-      ? config.reasoningLangText
-      : DEFAULT_HINT
-    try {
-      installReasoningHint(ctx, { text: injectText, everyTurn: config.reasoningHintEveryTurn === true })
-    } catch (e) {
-      void debugLog('installReasoningHint FAILED: ' + (e?.message ?? e))
-    }
-  }
-
-  if (config.reasoningKickoff) {
-    const kickoffText = typeof config.reasoningLangText === 'string' && config.reasoningLangText !== ''
-      ? config.reasoningLangText
-      : (config.reasoningLangStructured === true ? ZH_REASONING_STRUCTURED : undefined)
-    if (kickoffText !== undefined) {
-      try {
-        installReasoningKickoff(ctx, { text: kickoffText, prompt: config.reasoningKickoffPrompt })
-      } catch (e) {
-        void debugLog(`installReasoningKickoff FAILED: ${e?.message ?? e}`)
-      }
-    }
-  }
-
-  // 投影是语言改写与推理裁剪共用的通道：只要有一个开启就注册（只注册一次）。
-  if (config.reasoningLangGuard || config.reasoningKickoff || config.reasoningJunkTest || config.reasoningPruneAuto || config.reasoningPrune || config.progressGate) {
-    try { registerReasoningProjection(ctx) } catch (e) { void debugLog('registerReasoningProjection FAILED: ' + (e?.stack ?? e)) }
-  }
-  // kickoff 模式下首轮必须空注入，所以不再装「末尾追加」那个守卫。
-  if (config.reasoningLangGuard && !config.reasoningKickoff) {
-    // 任何单个功能都不该拖垮整个插件：装不上就记日志继续。
-    try {
-      installReasoningLangGuard(ctx, {
-        englishRatio: config.reasoningLangThreshold,
-        minChars: 80,
-        minLatinLetters: 50,
-        text: typeof config.reasoningLangText === 'string' && config.reasoningLangText !== '' ? config.reasoningLangText : (config.reasoningLangStructured === true ? ZH_REASONING_STRUCTURED : undefined),
-        oncePerTurn: true,
-        onInjected: ({ turn }) => { void debugLog(`reasoning lang guard: injected reminder turn=${turn}`) },
-      })
-    } catch (e) {
-      void debugLog(`installReasoningLangGuard FAILED: ${e?.stack ?? e}`)
-    }
-  }
-
-
   if (config.progressGate) {
     setProgressLogger((msg) => { void debugLog(msg) })
     installProgressGate(ctx, config)
   }
-  // 自动裁剪与手动命令各自独立：只想要自动的不用被迫注册 /prune-reasoning。
-  if (config.reasoningPruneAuto) {
-    // 提交即裁：被删内容从未进过前缀，前缀保持稳定，缓存零影响。
-    try {
-      installReasoningPruneAuto(ctx, {
-        maxLineLen: 4,
-        repeatLimit: 2,
-        minFillRatio: 0.35,
-        minRemovedChars: config.reasoningPruneAutoMinChars,
-        autoMinRemovedChars: config.reasoningPruneAutoMinChars,
-        onPruned: ({ turn, removed }) => { void debugLog(`reasoning auto-prune turn=${turn} removed=${removed}`) },
-      })
-    } catch (e) {
-      void debugLog(`installReasoningPruneAuto FAILED: ${e?.stack ?? e}`)
-    }
-  }
-  if (config.reasoningPrune) {
-    installReasoningPrune(ctx, {
-      keepTurns: config.reasoningPruneKeepTurns,
-      maxLineLen: 4,
-      repeatLimit: 2,
-      minFillRatio: 0.35,
-      minRemovedChars: 200,
-    })
-  }
-
   if (config.todoReadTool) {
     ctx.effect(() => { registerTodoRead(ctx) }, 'dsh-ds-optimize: todo_read tool')
   }

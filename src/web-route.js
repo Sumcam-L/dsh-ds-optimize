@@ -16,14 +16,11 @@ import { writeFile, mkdir } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { DEFAULTS, CONFIG_KEYS } from './defaults.js'
 import { lastScanError, sourceOf, isScanPending } from './groups.js'
-import { pruneStats } from './reasoning-prune.js'
 import { bashTimings } from './bash-native.js'
-import { langGuardStats, rewriteLog } from './reasoning-lang.js'
 import { requestLog } from './request-monitor.js'
 
 const BASE = '/ds-opt/toolset'
 const SETTINGS = '/ds-opt/settings'
-const REWRITES = '/ds-opt/rewrites'
 const REQUESTS = '/ds-opt/requests'
 
 function send(res, status, body) {
@@ -133,23 +130,7 @@ function countKept(c, lock) {
   return keep.size
 }
 
-/** 注册「已改写」查询：Web UI 打徽标用，只读。 */
-function installRewriteRoute(c) {
-  c.effect(() => c.webServer.register({
-    kind: 'exact',
-    path: REWRITES,
-    async handler(req, res) {
-      try {
-        if (req.method !== 'GET') { send(res, 405, { error: 'method not allowed' }); return }
-        const url = new URL(req.url ?? REWRITES, 'http://localhost')
-        const sessionId = url.searchParams.get('session') ?? ''
-        send(res, 200, { items: rewriteLog(sessionId) })
-      } catch (e) {
-        send(res, 500, { error: String(e?.message ?? e).slice(0, 200) })
-      }
-    },
-  }))
-}
+
 
 /** 注册「请求内容」查询：监控面板用，只读。 */
 function installRequestRoute(c) {
@@ -171,7 +152,6 @@ function installRequestRoute(c) {
 
 export function installToolsetRoute(ctx) {
   ctx.inject(['webServer', 'tools'], (c) => {
-    installRewriteRoute(c)
     installRequestRoute(c)
     c.effect(() => c.webServer.register({
       kind: 'exact',
@@ -283,8 +263,6 @@ export function installToolsetRoute(ctx) {
               scanPending: isScanPending(),
               sources: Object.fromEntries(groups.flatMap((g) => g.tools.map((t) => [t, sourceOf(t)]))),
               storeWrite: lastStoreWrite(),
-              reasoningPrune: pruneStats(),
-              reasoningLang: langGuardStats(),
               bashTiming: bashTimings(),
             })
             return

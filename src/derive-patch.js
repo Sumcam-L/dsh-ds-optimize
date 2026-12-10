@@ -1,4 +1,4 @@
-import { loadSessionModule } from './reasoning-lang.js'
+import { loadSessionModule } from './host-module.js'
 
 /**
  * 暴力改写：直接给宿主的 Session.prototype.deriveMessages 打补丁。
