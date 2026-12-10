@@ -11,6 +11,8 @@ export const METHOD_TAIL = '按老习惯继续：先定判定标准，再挑两�
 
 const STATE = new Map() // sessionId -> { turn, step }
 const PENDING = new Map() // sessionId -> { turn, step, parts }
+/** 已经追加过方法提醒的 (turn, step)：整个会话只追加一次。 */
+const APPENDED = new Map()
 
 export function trackAppendixState(ctx) {
   ctx.on('session/event', (session, event) => {
@@ -54,7 +56,12 @@ export function computeAppendix(sessionId, opts) {
   if (typeof sessionId !== 'string') return null
   const parts = []
   const st = STATE.get(sessionId)
-  if (opts?.method !== false && st !== undefined && st.turn >= 2 && st.step === 1) parts.push(METHOD_TAIL)
+  if (opts?.method !== false && st !== undefined && st.turn >= 2 && st.step === 1) {
+    const done = APPENDED.get(sessionId)
+    if (done === undefined) { parts.push(METHOD_TAIL); APPENDED.set(sessionId, { turn: st.turn, step: st.step }) }
+    // 同一步内多次推导继续可见，跨步就不再重复
+    else if (done.turn === st.turn && done.step === st.step) parts.push(METHOD_TAIL)
+  }
   const pending = PENDING.get(sessionId)
   if (pending !== undefined) for (const p of pending.parts) if (!parts.includes(p)) parts.push(p)
   return parts.length === 0 ? null : parts.join('\n\n')

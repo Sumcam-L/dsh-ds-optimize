@@ -629,17 +629,11 @@ window.__ModuleLoader__.load({
           h(NumberRow, { key: 'c', label: '每轮最多提醒', value: cfg.progressMaxPerTurn, min: 1, max: 20, unit: '次', onChange: (v) => set('progressMaxPerTurn', v) }),
         ]),
 
-        h(Section, { key: 'scot', title: '思维链注入', desc: '改的是「模型这一轮看到的自己想过什么」，不写事件日志、不改界面。系统段每次请求重新组装，会话第一轮就生效；进度同步与精简走 deriveMessages 补丁，任何会话立即可见。' }, [
-          h(Switch, {
-            key: 'a',
-            checked: cfg.reasoningSysHint === true,
-            label: '注入思考方法（首轮系统段；第 2 轮起写进它自己的思考末尾）',
-            onChange: (v) => set('reasoningSysHint', v),
-          }),
+        h(Section, { key: 'scot', title: '思维链注入', desc: '改的是「模型这一轮看到的自己想过什么」，不写事件日志、不改界面。全部走 deriveMessages 补丁，任何会话立即可见。' }, [
           h(Switch, {
             key: 'm',
             checked: cfg.reasoningMethodAppend !== false,
-            label: '第 2 轮起由思考末尾承接方法（关闭则只用系统段）',
+            label: '整个会话只往思考末尾追加一次方法提醒（第 2 轮第一步）',
             onChange: (v) => set('reasoningMethodAppend', v),
           }),
           h(Switch, {

@@ -4,12 +4,10 @@ import { TRIAGE_TEXT } from './triage.js'
 import { installProgressGate, setProgressLogger } from './progress-gate.js'
 import { computeAppendix, currentStep } from './appendix.js'
 import { installStepTracker } from './step-tracker.js'
-import { installMethodHint } from './method-hint.js'
 import { installRequestMonitor } from './request-monitor.js'
 import { installDerivePatch } from './derive-patch.js'
 import { condenseReasoning } from './reasoning-rewrite.js'
 import { recordCondense } from './condense-log.js'
-import { installReasoningSysHint } from './reasoning-syshint.js'
 import { registerTodoRead } from './todo-read.js'
 import { registerCodeNav } from './code-nav.js'
 import { installToolGuard, parseToolList } from './tool-guard.js'
@@ -96,17 +94,8 @@ export function apply(ctx, rawConfig) {
   }
 
 
-  if (config.reasoningSysHint) {
-    try { installReasoningSysHint(ctx, { text: config.reasoningLangText }) } catch (e) { void debugLog('installReasoningSysHint FAILED: ' + (e?.message ?? e)) }
-  }
-
   // 请求监控：只记录 pre-step 的 messages，不改变行为。
   try { installRequestMonitor(ctx, { maxChars: 400 }) } catch (e) { void debugLog('installRequestMonitor FAILED: ' + (e?.message ?? e)) }
-
-  if (config.reasoningMethodHint !== false) {
-    // 第 1 轮：把方法作为一条 user 消息插到问题之前（系统段在部分线路约束力不足）。
-    try { installMethodHint(ctx, config) } catch (e) { void debugLog('installMethodHint FAILED: ' + (e?.message ?? e)) }
-  }
 
   if ((config.progressGate || config.reasoningMethodAppend !== false) && !config.reasoningRewrite) {
     // 进度同步走「写进模型自己的思考末尾」，因此需要补丁在位。
