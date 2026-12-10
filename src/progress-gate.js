@@ -14,11 +14,12 @@
  * 模型自然继续；若它确实停下，说明这一轮本来就该结束。
  */
 
-import { pushAppendix, clearAppendix } from './appendix.js'
+import { pushAppendix, clearAppendix, setAppendixStep } from './appendix.js'
 
 const STATE = new Map() // sessionId -> state
 /** 进度快照：登记后由 deriveMessages 补丁写进模型自己上一条推理末尾。 */
-export function setProgressAppendix(sessionId, text) {
+export function setProgressAppendix(sessionId, step, text) {
+  setAppendixStep(sessionId, step)
   pushAppendix(sessionId, text)
 }
 
@@ -232,7 +233,7 @@ export function installProgressGate(ctx, cfg) {
     // 不走投影 —— 投影在老会话里永远不生效。
     const sessionId = agent?.session?.id
     if (typeof sessionId !== 'string') return decision
-    setProgressAppendix(sessionId, text)
+    setProgressAppendix(sessionId, step, text)
     return decision
   })
 

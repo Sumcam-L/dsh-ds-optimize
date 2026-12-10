@@ -1,4 +1,4 @@
-import { pushAppendix } from './appendix.js'
+import { pushAppendix, setAppendixStep } from './appendix.js'
 
 /**
  * 思考方法 —— 从第 2 轮起改成「写进模型自己上一条推理的末尾」。
@@ -16,6 +16,7 @@ export function installMethodAppend(ctx) {
     if ((payload?.turn ?? 0) < 2) return decision
     const sessionId = payload?.agent?.session?.id
     if (typeof sessionId !== 'string') return decision
+    setAppendixStep(sessionId, payload.step)
     pushAppendix(sessionId, METHOD_TAIL)
     return decision
   }, { prepend: true })
