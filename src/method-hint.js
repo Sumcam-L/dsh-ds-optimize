@@ -20,6 +20,7 @@ export function installMethodHint(ctx, cfg) {
     const decision = await next()
     if (decision?.kind !== 'enter') return decision
     if (payload?.step !== 1) return decision
+    if ((payload?.turn ?? 0) !== 1) return decision
     const sessionId = payload?.agent?.session?.id ?? ''
     const key = String(sessionId) + ':' + String(payload?.turn ?? '')
     if (done.has(key)) return decision

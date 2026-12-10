@@ -8,9 +8,13 @@ export const REQUEST_LOG_LIMIT = 200
 
 const LOG = []
 
+/** 截断成「头 + 尾」：尾部常常是追加内容（进度快照/方法提醒），只看头会漏。 */
 function clip(s, max) {
   const text = String(s ?? '')
-  return text.length > max ? text.slice(0, max) + '…' : text
+  if (text.length <= max) return text
+  const head = Math.max(1, max - 120)
+  const tail = 100
+  return text.slice(0, head) + '\n…（中间省略 ' + (text.length - head - tail) + ' 字）…\n' + text.slice(-tail)
 }
 
 /** 把一条模型消息压成可展示的摘要。 */
@@ -26,7 +30,8 @@ function summarize(message, maxChars) {
     role: message?.role ?? '?',
     source: message?.source?.kind ?? null,
     blocks: blocks.map((b) => b?.type ?? '?'),
-    preview: parts.join('\n').slice(0, maxChars * 2),
+    // 每块已经按 maxChars 截过（保留尾部），这里不再二次截断，否则尾巴又没了。
+    preview: parts.join('\n'),
   }
 }
 
