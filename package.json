@@ -1,0 +1,35 @@
+{
+  "name": "dsh-ds-optimize",
+  "version": "0.30.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./client": "./src/client.js"
+  },
+  "description": "DSH optimization bundle: triage prompt, silence nudge, code navigation, session toolset, embedded native bash (rubash).",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    },
+    "engines": {
+      "dsh": ">=0.2.2-rc.1"
+    },
+    "toolGroups": {
+      "ds-optimize": [
+        "bash",
+        "bash_persistent",
+        "list_funcs",
+        "todo_read"
+      ]
+    }
+  }
+}

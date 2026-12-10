@@ -1,0 +1,9 @@
+# dsh-ds-optimize bundle patch
+- insert:
+    - id: ds-opt
+      name: dsh-ds-optimize
+      config:
+        triagePrompt: true
+        silenceGate: true
+        silenceSteps: 8
+        silenceMaxPerTurn: 2

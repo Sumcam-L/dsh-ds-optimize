@@ -1,0 +1,9 @@
+node_modules/
+vendor/
+*.log
+tmp/
+*.bak
+*.bak2
+.dsh-ds-optimize/
+endpoint.json
+analysis/archive/

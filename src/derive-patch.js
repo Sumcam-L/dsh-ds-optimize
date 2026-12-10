@@ -1,0 +1,73 @@
+import { loadSessionModule } from './reasoning-lang.js'
+
+/**
+ * 暴力改写：直接给宿主的 Session.prototype.deriveMessages 打补丁。
+ *
+ * 请求体来自 session.deriveMessages()（dsh-agent-loop 唯一来源），
+ * 在返回值上做后处理即可改写模型本轮看到的全部历史：
+ * 不受折叠缓存影响、不需要重启、不写会话日志、不依赖 projection。
+ */
+export const PATCH_MARK = 'DSOPT-DERIVE-PATCH'
+
+export async function installDerivePatch(ctx, cfg) {
+  const mod = await loadSessionModule()
+  const proto = mod?.Session?.prototype
+  if (proto === undefined || typeof proto.deriveMessages !== 'function') throw new Error('deriveMessages 不可用')
+  if (proto.__dsoptPatched === true) return proto.__dsoptPatchedFn
+  const original = proto.deriveMessages
+  const transform = typeof cfg?.transform === 'function' ? cfg.transform : (text) => PATCH_MARK + String.fromCharCode(10) + text
+  const appendixOf = typeof cfg?.appendix === 'function' ? cfg.appendix : null
+
+  function patchedDeriveMessages(...args) {
+    const messages = original.apply(this, args)
+    try {
+      const next = messages.map((message) => {
+        if (message?.role !== 'assistant' || !Array.isArray(message.content)) return message
+        let changed = false
+        const content = message.content.map((block) => {
+          if (block?.type !== 'reasoning' || typeof block.text !== 'string') return block
+          changed = true
+          return { ...block, text: transform(block.text) }
+        })
+        return changed ? { ...message, content } : message
+      })
+      // 进度附录：只写进「最后一条带推理的 assistant」，并且只写一次。
+      if (appendixOf !== null) {
+        const extra = appendixOf(this?.id)
+        if (typeof extra === 'string' && extra !== '') {
+          for (let i = next.length - 1; i >= 0; i -= 1) {
+            const message = next[i]
+            if (message?.role !== 'assistant' || !Array.isArray(message.content)) continue
+            let appended = false
+            const content = message.content.map((block) => {
+              if (!appended && block?.type === 'reasoning' && typeof block.text === 'string') {
+                appended = true
+                return { ...block, text: block.text + String.fromCharCode(10, 10) + extra }
+              }
+              return block
+            })
+            if (!appended) continue
+            next[i] = { ...message, content }
+            break
+          }
+        }
+      }
+      return next
+    } catch {
+      return messages
+    }
+  }
+
+
+  proto.deriveMessages = patchedDeriveMessages
+  proto.__dsoptPatched = true
+  proto.__dsoptPatchedFn = patchedDeriveMessages
+  ctx.effect(() => () => {
+    if (proto.deriveMessages === patchedDeriveMessages) {
+      proto.deriveMessages = original
+      delete proto.__dsoptPatched
+      delete proto.__dsoptPatchedFn
+    }
+  }, 'dsh-ds-optimize: deriveMessages patch')
+  return patchedDeriveMessages
+}
