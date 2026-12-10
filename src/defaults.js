@@ -5,6 +5,8 @@ export const DEFAULTS = {
   reasoningSysHint: false,
   // 第 2 轮起把思考方法写进模型自己上一条推理末尾（第 1 轮由系统段 bootstrap）
   reasoningMethodAppend: true,
+  // 第 1 轮把方法作为 user 消息插入问题之前（只作用于请求，不写日志）
+  reasoningMethodHint: true,
   // 思维链注入：进度同步写进模型自己上一条推理末尾（deriveMessages 补丁）
   progressGate: true,
   progressSteps: 8,

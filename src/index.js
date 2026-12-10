@@ -4,6 +4,7 @@ import { TRIAGE_TEXT } from './triage.js'
 import { installProgressGate, setProgressLogger } from './progress-gate.js'
 import { takeAppendix } from './appendix.js'
 import { installMethodAppend } from './method-append.js'
+import { installMethodHint } from './method-hint.js'
 import { installRequestMonitor } from './request-monitor.js'
 import { installDerivePatch } from './derive-patch.js'
 import { condenseReasoning } from './reasoning-rewrite.js'
@@ -99,6 +100,11 @@ export function apply(ctx, rawConfig) {
 
   // 请求监控：只记录 pre-step 的 messages，不改变行为。
   try { installRequestMonitor(ctx, { maxChars: 400 }) } catch (e) { void debugLog('installRequestMonitor FAILED: ' + (e?.message ?? e)) }
+
+  if (config.reasoningMethodHint !== false) {
+    // 第 1 轮：把方法作为一条 user 消息插到问题之前（系统段在部分线路约束力不足）。
+    try { installMethodHint(ctx, config) } catch (e) { void debugLog('installMethodHint FAILED: ' + (e?.message ?? e)) }
+  }
 
   if (config.reasoningMethodAppend !== false) {
     // 第 2 轮起：把方法写进它自己上一条推理的末尾（第 1 轮由系统段 bootstrap）。
