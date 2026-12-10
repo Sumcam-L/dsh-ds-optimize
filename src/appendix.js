@@ -1,35 +1,58 @@
 /**
- * 推理附录：待写进「模型自己上一条推理末尾」的内容。
+ * 推理附录（写入模型自己上一条推理末尾的内容）。
  *
- * 关键点：同一步骤内 deriveMessages 会被调用多次（请求装配、监控快照、边界计算），
- * 附录必须对「这一步的每次推导」都可见，而不是被第一次调用消费掉——
- * 否则真正发给模型的那次推导反而拿不到。
- * 因此按 (session, step) 存，步骤切换时清空。
+ * 由 deriveMessages 补丁在构造请求时**按需计算**，不再依赖 pre-step 钩子的注册顺序：
+ *   - 方法提醒：turn >= 2 且 step === 1（首轮由系统段 + user 提示 bootstrap）
+ *   - 进度快照：progress-gate 登记的队列（同一步内多次推导都能看到）
+ *
+ * 会话的 turn/step 由 session/event 折叠得到，与 pre-step 无关。
  */
-const PENDING = new Map() // sessionId -> { step, parts }
+export const METHOD_TAIL = '按老习惯继续：先定判定标准，再挑两三个真正影响结论的变量，最后给结论和会让它翻转的证据。'
 
-/** 标记当前步骤；步骤变了就丢掉上一步的附录。 */
-export function setAppendixStep(sessionId, step) {
-  if (typeof sessionId !== 'string' || sessionId === '') return
-  const cur = PENDING.get(sessionId)
-  if (cur !== undefined && cur.step === step) return
-  PENDING.set(sessionId, { step, parts: [] })
+const STATE = new Map() // sessionId -> { turn, step }
+const PENDING = new Map() // sessionId -> { turn, step, parts }
+
+export function trackAppendixState(ctx) {
+  ctx.on('session/event', (session, event) => {
+    const id = session?.id
+    if (typeof id !== 'string') return
+    if (event?.type === 'turn/start') {
+      STATE.set(id, { turn: event.data?.turn ?? 0, step: 0 })
+      PENDING.delete(id)
+      return
+    }
+    if (event?.type === 'step/start') {
+      const cur = STATE.get(id) ?? { turn: 0, step: 0 }
+      const step = event.data?.step ?? 0
+      if (step !== cur.step) PENDING.delete(id)
+      STATE.set(id, { turn: event.data?.turn ?? cur.turn, step })
+    }
+  })
 }
 
 export function pushAppendix(sessionId, text) {
   if (typeof sessionId !== 'string' || sessionId === '') return
   if (typeof text !== 'string' || text === '') return
-  const cur = PENDING.get(sessionId)
-  if (cur === undefined) { PENDING.set(sessionId, { step: null, parts: [text] }); return }
-  if (!cur.parts.includes(text)) cur.parts.push(text)
+  const cur = STATE.get(sessionId) ?? { turn: 0, step: 0 }
+  const entry = PENDING.get(sessionId) ?? { turn: cur.turn, step: cur.step, parts: [] }
+  if (!entry.parts.includes(text)) entry.parts.push(text)
+  PENDING.set(sessionId, entry)
 }
 
-/** 取本步骤的附录（不清空：同一步的多次推导都要看到）。 */
-export function takeAppendix(sessionId) {
+/** 按需计算附录：同一步内多次调用结果一致，不消费。 */
+export function computeAppendix(sessionId, opts) {
   if (typeof sessionId !== 'string') return null
-  const cur = PENDING.get(sessionId)
-  if (cur === undefined || cur.parts.length === 0) return null
-  return cur.parts.join('\n\n')
+  const parts = []
+  const st = STATE.get(sessionId)
+  if (opts?.method !== false && st !== undefined && st.turn >= 2 && st.step === 1) parts.push(METHOD_TAIL)
+  const pending = PENDING.get(sessionId)
+  if (pending !== undefined) for (const p of pending.parts) if (!parts.includes(p)) parts.push(p)
+  return parts.length === 0 ? null : parts.join('\n\n')
+}
+
+/** 供调试：某会话当前状态与待注入内容。 */
+export function appendixDebug(sessionId) {
+  return { state: STATE.get(sessionId) ?? null, pending: PENDING.get(sessionId)?.parts ?? [] }
 }
 
 export function clearAppendix(sessionId) {

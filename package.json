@@ -1,6 +1,6 @@
 {
   "name": "dsh-ds-optimize",
-  "version": "0.33.3",
+  "version": "0.34.0",
   "private": true,
   "type": "module",
   "main": "src/index.js",

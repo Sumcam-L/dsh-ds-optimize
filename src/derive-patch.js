@@ -8,19 +8,33 @@ import { loadSessionModule } from './host-module.js'
  * 不受折叠缓存影响、不需要重启、不写会话日志、不依赖 projection。
  */
 export const PATCH_MARK = 'DSOPT-DERIVE-PATCH'
+/** 最近若干次 derive 调用的诊断记录（看补丁有没有真的落笔）。 */
+const CALLS = []
+export function deriveLog() { return [...CALLS] }
+export function pushDeriveCall(entry) {
+  CALLS.push(entry)
+  while (CALLS.length > 50) CALLS.shift()
+}
 
 export async function installDerivePatch(ctx, cfg) {
   const mod = await loadSessionModule()
   const proto = mod?.Session?.prototype
   if (proto === undefined || typeof proto.deriveMessages !== 'function') throw new Error('deriveMessages 不可用')
-  if (proto.__dsoptPatched === true) return proto.__dsoptPatchedFn
+  if (proto.__dsoptPatched === true) {
+    // 已经打过补丁：更新配置即可（宿主原型跨插件重载存活，不能直接 return 旧函数）。
+    proto.__dsoptConfig = cfg
+    return proto.__dsoptPatchedFn
+  }
   const original = proto.deriveMessages
-  const transform = typeof cfg?.transform === 'function' ? cfg.transform : (text) => PATCH_MARK + String.fromCharCode(10) + text
-  const appendixOf = typeof cfg?.appendix === 'function' ? cfg.appendix : null
-  const record = typeof cfg?.record === 'function' ? cfg.record : null
+  proto.__dsoptConfig = cfg
+  const cfgNow = () => proto.__dsoptConfig ?? {}
 
   function patchedDeriveMessages(...args) {
     const messages = original.apply(this, args)
+    const cfg = cfgNow()
+    const transform = typeof cfg.transform === 'function' ? cfg.transform : (text) => PATCH_MARK + String.fromCharCode(10) + text
+    const appendixOf = typeof cfg.appendix === 'function' ? cfg.appendix : null
+    const record = typeof cfg.record === 'function' ? cfg.record : null
     try {
       const next = messages.map((message) => {
         if (message?.role !== 'assistant' || !Array.isArray(message.content)) return message
@@ -38,8 +52,10 @@ export async function installDerivePatch(ctx, cfg) {
         return changed ? { ...message, content } : message
       })
       // 进度附录：只写进「最后一条带推理的 assistant」，并且只写一次。
+      let extraShown = null
       if (appendixOf !== null) {
         const extra = appendixOf(this?.id)
+        extraShown = extra
         if (typeof extra === 'string' && extra !== '') {
           for (let i = next.length - 1; i >= 0; i -= 1) {
             const message = next[i]
@@ -58,6 +74,7 @@ export async function installDerivePatch(ctx, cfg) {
           }
         }
       }
+      pushDeriveCall({ at: Date.now(), sessionId: this?.id ?? null, messages: next.length, appendix: typeof extraShown === 'string' ? extraShown.slice(0, 60) : null })
       return next
     } catch {
       return messages

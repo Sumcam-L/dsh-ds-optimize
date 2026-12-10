@@ -19,11 +19,14 @@ import { lastScanError, sourceOf, isScanPending } from './groups.js'
 import { bashTimings } from './bash-native.js'
 import { requestLog } from './request-monitor.js'
 import { condensedLog } from './condense-log.js'
+import { deriveLog } from './derive-patch.js'
+import { appendixDebug } from './appendix.js'
 
 const BASE = '/ds-opt/toolset'
 const SETTINGS = '/ds-opt/settings'
 const REQUESTS = '/ds-opt/requests'
 const CONDENSED = '/ds-opt/condensed'
+const DERIVE = '/ds-opt/derive'
 
 function send(res, status, body) {
   const text = JSON.stringify(body)
@@ -169,11 +172,31 @@ function installCondensedRoute(c) {
   }))
 }
 
+function installDeriveRoute(c) {
+  c.effect(() => c.webServer.register({
+    kind: 'exact',
+    path: DERIVE,
+    async handler(req, res) {
+      try {
+        if (req.method !== 'GET') { send(res, 405, { error: 'method not allowed' }); return }
+        const url = new URL(req.url ?? DERIVE, 'http://localhost')
+        const sessionId = url.searchParams.get('session') ?? ''
+        send(res, 200, { items: ({ calls: deriveLog(), appendix: appendixDebug(sessionId) }) })
+      } catch (e) {
+        send(res, 500, { error: String(e?.message ?? e).slice(0, 200) })
+      }
+    },
+  }))
+}
+
 export function installToolsetRoute(ctx) {
   ctx.inject(['webServer', 'tools'], (c) => {
     installRequestRoute(c)
 
     installCondensedRoute(c)
+
+
+    installDeriveRoute(c)
     c.effect(() => c.webServer.register({
       kind: 'exact',
       path: BASE,
