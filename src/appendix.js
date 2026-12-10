@@ -30,6 +30,16 @@ export function trackAppendixState(ctx) {
   })
 }
 
+/** pre-step 里更新当前 turn/step（session/event 在部分运行时收不到，别依赖它）。 */
+export function setStepState(sessionId, turn, step) {
+  if (typeof sessionId !== 'string' || sessionId === '') return
+  const prev = STATE.get(sessionId)
+  const nextTurn = Number.isFinite(turn) ? turn : (prev?.turn ?? 0)
+  const nextStep = Number.isFinite(step) ? step : (prev?.step ?? 0)
+  if (prev !== undefined && (prev.turn !== nextTurn || prev.step !== nextStep)) PENDING.delete(sessionId)
+  STATE.set(sessionId, { turn: nextTurn, step: nextStep })
+}
+
 export function pushAppendix(sessionId, text) {
   if (typeof sessionId !== 'string' || sessionId === '') return
   if (typeof text !== 'string' || text === '') return

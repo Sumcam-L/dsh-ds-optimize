@@ -2,7 +2,8 @@ import { isAbsolute, resolve as resolvePath, join as joinPath } from 'node:path'
 import { tmpdir } from 'node:os'
 import { TRIAGE_TEXT } from './triage.js'
 import { installProgressGate, setProgressLogger } from './progress-gate.js'
-import { trackAppendixState, computeAppendix, currentStep } from './appendix.js'
+import { computeAppendix, currentStep } from './appendix.js'
+import { installStepTracker } from './step-tracker.js'
 import { installMethodHint } from './method-hint.js'
 import { installRequestMonitor } from './request-monitor.js'
 import { installDerivePatch } from './derive-patch.js'
@@ -76,7 +77,7 @@ export function apply(ctx, rawConfig) {
     return resolvePath(cwd, normalized)
   }
 
-  try { trackAppendixState(ctx) } catch (e) { void debugLog('trackAppendixState FAILED: ' + (e?.message ?? e)) }
+  try { installStepTracker(ctx) } catch (e) { void debugLog('installStepTracker FAILED: ' + (e?.message ?? e)) }
 
   if (config.triagePrompt) {
     ctx.effect(
