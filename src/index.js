@@ -1,7 +1,9 @@
 import { isAbsolute, resolve as resolvePath, join as joinPath } from 'node:path'
 import { tmpdir } from 'node:os'
 import { TRIAGE_TEXT } from './triage.js'
-import { installProgressGate, setProgressLogger, takeProgressAppendix } from './progress-gate.js'
+import { installProgressGate, setProgressLogger } from './progress-gate.js'
+import { takeAppendix } from './appendix.js'
+import { installMethodAppend } from './method-append.js'
 import { installRequestMonitor } from './request-monitor.js'
 import { installDerivePatch } from './derive-patch.js'
 import { condenseReasoning } from './reasoning-rewrite.js'
@@ -98,9 +100,14 @@ export function apply(ctx, rawConfig) {
   // 请求监控：只记录 pre-step 的 messages，不改变行为。
   try { installRequestMonitor(ctx, { maxChars: 400 }) } catch (e) { void debugLog('installRequestMonitor FAILED: ' + (e?.message ?? e)) }
 
-  if (config.progressGate && !config.reasoningRewrite) {
+  if (config.reasoningMethodAppend !== false) {
+    // 第 2 轮起：把方法写进它自己上一条推理的末尾（第 1 轮由系统段 bootstrap）。
+    try { installMethodAppend(ctx) } catch (e) { void debugLog('installMethodAppend FAILED: ' + (e?.message ?? e)) }
+  }
+
+  if ((config.progressGate || config.reasoningMethodAppend !== false) && !config.reasoningRewrite) {
     // 进度同步走「写进模型自己的思考末尾」，因此需要补丁在位。
-    void installDerivePatch(ctx, { transform: (text) => text, appendix: (id) => takeProgressAppendix(id) })
+    void installDerivePatch(ctx, { transform: (text) => text, appendix: (id) => takeAppendix(id) })
       .catch((e) => { void debugLog('installDerivePatch(progress) FAILED: ' + (e?.message ?? e)) })
   }
 
@@ -108,7 +115,7 @@ export function apply(ctx, rawConfig) {
     // 只改「模型这一轮看到的推理」，不写日志、不动界面。
     void installDerivePatch(ctx, {
       transform: (text) => condenseReasoning(text, { stripRitual: config.reasoningRewriteRitual === true }).text,
-      appendix: config.progressGate ? (id) => takeProgressAppendix(id) : undefined,
+      appendix: (id) => takeAppendix(id),
       record: (id, info) => recordCondense(id, info),
     })
       .catch((e) => { void debugLog('installDerivePatch FAILED: ' + (e?.message ?? e)) })

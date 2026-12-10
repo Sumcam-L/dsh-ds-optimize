@@ -14,29 +14,20 @@
  * 模型自然继续；若它确实停下，说明这一轮本来就该结束。
  */
 
+import { pushAppendix, clearAppendix } from './appendix.js'
+
 const STATE = new Map() // sessionId -> state
-/** 待注入到「最后一条思考末尾」的进度快照；下一次 deriveMessages 时取走并清空。 */
-const PENDING_APPENDIX = new Map()
-
-/** 登记一条待注入的进度附录（下一步请求时写进模型自己的思考末尾）。 */
+/** 进度快照：登记后由 deriveMessages 补丁写进模型自己上一条推理末尾。 */
 export function setProgressAppendix(sessionId, text) {
-  if (typeof sessionId !== 'string') return
-  if (typeof text !== 'string' || text === '') PENDING_APPENDIX.delete(sessionId)
-  else PENDING_APPENDIX.set(sessionId, text)
+  pushAppendix(sessionId, text)
 }
 
-/** 供 deriveMessages 补丁调用：取出（并清空）本会话待注入的进度附录。 */
-export function takeProgressAppendix(sessionId) {
-  if (typeof sessionId !== 'string') return null
-  const text = PENDING_APPENDIX.get(sessionId)
-  if (text === undefined) return null
-  PENDING_APPENDIX.delete(sessionId)
-  return text
+export function takeProgressAppendix() {
+  return null
 }
 
-/** 清掉未消费的附录（回合结束时调用，避免串到下一轮）。 */
 export function clearProgressAppendix(sessionId) {
-  if (typeof sessionId === 'string') PENDING_APPENDIX.delete(sessionId)
+  clearAppendix(sessionId)
 }
 
 const USER_TEXT_MAX = 240

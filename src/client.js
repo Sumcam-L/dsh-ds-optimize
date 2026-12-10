@@ -633,8 +633,14 @@ window.__ModuleLoader__.load({
           h(Switch, {
             key: 'a',
             checked: cfg.reasoningSysHint === true,
-            label: '注入思考方法（系统段：判定标准 → 关键变量 → 结论 → 反转条件）',
+            label: '注入思考方法（首轮系统段；第 2 轮起写进它自己的思考末尾）',
             onChange: (v) => set('reasoningSysHint', v),
+          }),
+          h(Switch, {
+            key: 'm',
+            checked: cfg.reasoningMethodAppend !== false,
+            label: '第 2 轮起由思考末尾承接方法（关闭则只用系统段）',
+            onChange: (v) => set('reasoningMethodAppend', v),
           }),
           h(Switch, {
             key: 'b',
